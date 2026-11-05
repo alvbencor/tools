@@ -1,10 +1,18 @@
 'use strict';
 (function () {
-  const LZS = ['LZ2', 'LZR'];
-  const REGIONS = ['WE', 'GER'];
-  const ENVS = ['dev', 'pre', 'pro'];
-
   let inv = null;
+
+  function dims() {
+    const lz = new Set(), rg = new Set(), env = new Set();
+    for (const col of ['virtualhosts', 'products', 'apps']) {
+      for (const it of (inv[col] || [])) {
+        if (it.lz) lz.add(it.lz);
+        if (it.region) rg.add(it.region);
+        if (it.env) env.add(it.env);
+      }
+    }
+    return { lz: [...lz].sort(), rg: [...rg].sort(), env: [...env].sort() };
+  }
 
   async function loadInv() {
     try {
@@ -40,16 +48,17 @@
   }
 
   function filterBar(container, onChange) {
+    const d = dims();
     container.innerHTML = `
       <div class="row wrap" style="gap:4px 14px;margin-bottom:10px">
         <span class="muted small">LZ</span>
-        ${LZS.map(l => `<label class="check"><input type="checkbox" checked data-f="lz" data-v="${l}"> ${l}</label>`).join('')}
+        ${d.lz.map(l => `<label class="check"><input type="checkbox" checked data-f="lz" data-v="${esc(l)}"> ${esc(l)}</label>`).join('')}
         <span class="sep"></span>
         <span class="muted small">Región</span>
-        ${REGIONS.map(r => `<label class="check"><input type="checkbox" checked data-f="rg" data-v="${r}"> ${r}</label>`).join('')}
+        ${d.rg.map(r => `<label class="check"><input type="checkbox" checked data-f="rg" data-v="${esc(r)}"> ${esc(r)}</label>`).join('')}
         <span class="sep"></span>
         <span class="muted small">Entorno</span>
-        ${ENVS.map(e => `<label class="check"><input type="checkbox" checked data-f="env" data-v="${e}"> ${e.toUpperCase()}</label>`).join('')}
+        ${d.env.map(e => `<label class="check"><input type="checkbox" checked data-f="env" data-v="${esc(e)}"> ${esc(e.toUpperCase())}</label>`).join('')}
       </div>`;
     const saved = Store.get('apigee-filters', null);
     if (saved) $$('[data-f]', container).forEach(cb => {

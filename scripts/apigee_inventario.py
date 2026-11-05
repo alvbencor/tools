@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Genera apigee-inventario.json consultando las APIs de gestión de Apigee.
-Lee la configuración de config-apigee.json.
+Lee la configuración de config-apigee.json (array plano de instancias).
 
 Uso:
     python scripts/apigee_inventario.py
@@ -22,14 +22,9 @@ ROOT = os.path.dirname(SCRIPT_DIR)
 CONFIG = os.path.join(ROOT, 'config-apigee.json')
 OUTPUT = os.path.join(ROOT, 'apigee-inventario.json')
 
-LZS = ['LZ2', 'LZR']
-REGIONS = ['WE', 'GER']
-ENVS = ['dev', 'pre', 'pro']
-
 logging.basicConfig(level=logging.INFO, format='%(message)s')
 log = logging.getLogger(__name__)
 
-# Para entornos con certificados internos
 CTX = ssl.create_default_context()
 CTX.check_hostname = False
 CTX.verify_mode = ssl.CERT_NONE
@@ -116,17 +111,20 @@ def fetch_apps(base_url, org, headers):
     return out
 
 
-def process(lz, region, env, cfg):
+def process(cfg):
+    lz = cfg.get('lz', '?')
+    region = cfg.get('region', '?')
+    env = cfg.get('env', '?')
     tag = '{} {} {}'.format(lz, region, env.upper())
     url = (cfg.get('url') or '').rstrip('/')
     org = cfg.get('org', '')
-    env_name = cfg.get('env', env)
+    env_name = cfg.get('env', '')
 
     if not url or not org:
         log.info('  %s: sin configurar, se omite', tag)
         return None
 
-    log.info('  %s (org: %s)...', tag, org)
+    log.info('  %s (org: %s, url: %s)...', tag, org, url)
     headers = build_headers(cfg)
     result = {'virtualhosts': [], 'products': [], 'apps': []}
 
@@ -159,7 +157,11 @@ def main():
     with open(CONFIG, encoding='utf-8') as f:
         config = json.load(f)
 
-    log.info('Generando inventario de Apigee...\n')
+    if not isinstance(config, list):
+        log.error('config-apigee.json debe ser un array de instancias')
+        sys.exit(1)
+
+    log.info('Generando inventario de Apigee (%d instancias)...\n', len(config))
     inventario = {
         'generated': datetime.now(timezone.utc).isoformat(),
         'virtualhosts': [],
@@ -167,24 +169,22 @@ def main():
         'apps': [],
     }
 
-    for lz in LZS:
-        for region in REGIONS:
-            for env in ENVS:
-                cfg = (config.get(lz) or {}).get(region, {}).get(env)
-                if not cfg:
-                    continue
-                r = process(lz, region, env, cfg)
-                if not r:
-                    continue
-                for item in r['virtualhosts']:
-                    item.update({'lz': lz, 'region': region, 'env': env})
-                    inventario['virtualhosts'].append(item)
-                for item in r['products']:
-                    item.update({'lz': lz, 'region': region, 'env': env})
-                    inventario['products'].append(item)
-                for item in r['apps']:
-                    item.update({'lz': lz, 'region': region, 'env': env})
-                    inventario['apps'].append(item)
+    for cfg in config:
+        lz = cfg.get('lz', '')
+        region = cfg.get('region', '')
+        env = cfg.get('env', '')
+        r = process(cfg)
+        if not r:
+            continue
+        for item in r['virtualhosts']:
+            item.update({'lz': lz, 'region': region, 'env': env})
+            inventario['virtualhosts'].append(item)
+        for item in r['products']:
+            item.update({'lz': lz, 'region': region, 'env': env})
+            inventario['products'].append(item)
+        for item in r['apps']:
+            item.update({'lz': lz, 'region': region, 'env': env})
+            inventario['apps'].append(item)
 
     with open(OUTPUT, 'w', encoding='utf-8') as f:
         json.dump(inventario, f, indent=2, ensure_ascii=False)
