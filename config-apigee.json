@@ -1,0 +1,14 @@
+[
+  { "url": "", "org": "", "env": "dev", "lz": "LZ2", "region": "WE", "username": "", "password": "" },
+  { "url": "", "org": "", "env": "pre", "lz": "LZ2", "region": "WE", "username": "", "password": "" },
+  { "url": "", "org": "", "env": "pro", "lz": "LZ2", "region": "WE", "username": "", "password": "" },
+  { "url": "", "org": "", "env": "dev", "lz": "LZ2", "region": "GER", "username": "", "password": "" },
+  { "url": "", "org": "", "env": "pre", "lz": "LZ2", "region": "GER", "username": "", "password": "" },
+  { "url": "", "org": "", "env": "pro", "lz": "LZ2", "region": "GER", "username": "", "password": "" },
+  { "url": "", "org": "", "env": "dev", "lz": "LZR", "region": "WE", "username": "", "password": "" },
+  { "url": "", "org": "", "env": "pre", "lz": "LZR", "region": "WE", "username": "", "password": "" },
+  { "url": "", "org": "", "env": "pro", "lz": "LZR", "region": "WE", "username": "", "password": "" },
+  { "url": "", "org": "", "env": "dev", "lz": "LZR", "region": "GER", "username": "", "password": "" },
+  { "url": "", "org": "", "env": "pre", "lz": "LZR", "region": "GER", "username": "", "password": "" },
+  { "url": "", "org": "", "env": "pro", "lz": "LZR", "region": "GER", "username": "", "password": "" }
+]
