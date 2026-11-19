@@ -7,11 +7,11 @@
   ];
   const CAMPOS = [['C', 'C (país)'], ['ST', 'ST (estado/provincia)'], ['L', 'L (localidad)'], ['O', 'O (organización)'], ['OU', 'OU (unidad)'], ['E', 'emailAddress (opcional)']];
 
-  async function genKey() {
+  async function genKey(bits) {
     const subtle = window.crypto && window.crypto.subtle;
     if (subtle) {
       try {
-        const kp = await subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+        const kp = await subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: bits, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
         const der = new Uint8Array(await subtle.exportKey('pkcs8', kp.privateKey));
         let s = '';
         for (const b of der) s += String.fromCharCode(b);
@@ -19,18 +19,18 @@
         return { privateKey: priv, publicKey: forge.pki.setRsaPublicKey(priv.n, priv.e) };
       } catch (e) { }
     }
-    return forge.pki.rsa.generateKeyPair({ bits: 2048, e: 0x10001 });
+    return forge.pki.rsa.generateKeyPair({ bits, e: 0x10001 });
   }
 
-  async function makeCert(cn, f) {
-    const keys = await genKey();
+  async function makeCert(cn, sans, f, bits, years) {
+    const keys = await genKey(bits);
     const cert = forge.pki.createCertificate();
     cert.publicKey = keys.publicKey;
     cert.serialNumber = '01' + forge.util.bytesToHex(forge.random.getBytesSync(15));
     const now = new Date(Date.now() - 5 * 60000);
     cert.validity.notBefore = now;
     const end = new Date(now);
-    end.setFullYear(end.getFullYear() + 10);
+    end.setFullYear(end.getFullYear() + years);
     cert.validity.notAfter = end;
     const attrs = [
       { shortName: 'C', value: f.C }, { shortName: 'ST', value: f.ST }, { shortName: 'L', value: f.L },
@@ -39,15 +39,16 @@
     if (f.E) attrs.push({ name: 'emailAddress', value: f.E });
     cert.setSubject(attrs);
     cert.setIssuer(attrs);
+    const altNames = sans.map(s => ({ type: 2, value: s }));
     cert.setExtensions([
       { name: 'basicConstraints', cA: false, critical: true },
       { name: 'keyUsage', digitalSignature: true, keyEncipherment: true, critical: true },
       { name: 'extKeyUsage', serverAuth: true, clientAuth: true },
-      { name: 'subjectAltName', altNames: [{ type: 2, value: cn }] },
+      { name: 'subjectAltName', altNames },
       { name: 'subjectKeyIdentifier' },
     ]);
     cert.sign(keys.privateKey, forge.md.sha256.create());
-    return { cn, cert, key: keys.privateKey };
+    return { cn, sans, cert, key: keys.privateKey };
   }
 
   function makeP12(entries, password) {
@@ -115,7 +116,8 @@
     const csr = forge.pki.createCertificationRequest();
     csr.publicKey = forge.pki.setRsaPublicKey(e.key.n, e.key.e);
     csr.setSubject(e.cert.subject.attributes.map(a => ({ type: a.type, value: a.value })));
-    csr.setAttributes([{ name: 'extensionRequest', extensions: [{ name: 'subjectAltName', altNames: [{ type: 2, value: e.cn }] }] }]);
+    const altNames = e.sans.map(s => ({ type: 2, value: s }));
+    csr.setAttributes([{ name: 'extensionRequest', extensions: [{ name: 'subjectAltName', altNames }] }]);
     csr.sign(e.key, forge.md.sha256.create());
     return forge.pki.certificationRequestToPem(csr);
   }
@@ -135,17 +137,36 @@
       let actual = Store.get('certgen-perfil', 0);
 
       v.innerHTML = `
-        <p class="nt">RSA 2048 · SHA-256 · validez 10 años · SAN = CN</p>
+        <p class="nt">RSA · SHA-256 · SAN = CN</p>
         <div class="grid2">
           <div class="card">
-            <div class="card-head"><h3>Dominios (CN = SAN), uno por línea</h3><span class="muted small" data-count>0 dominios</span></div>
-            <textarea data-hosts class="mono" rows="9" spellcheck="false" placeholder="api.ejemplo.com&#10;*.ejemplo.com"></textarea>
+            <div class="card-head"><h3>Dominios, uno por línea</h3><span class="muted small" data-count>0 dominios</span></div>
+            <textarea data-hosts class="mono" rows="9" spellcheck="false" placeholder="api.ejemplo.com&#10;*.ejemplo.com (ejemplo.com)"></textarea>
+            <p class="muted small" style="margin-top:6px">CN = primer SAN. Para añadir un SAN extra: <code>*.ejemplo.com (ejemplo.com)</code></p>
           </div>
           <div class="card">
             <div class="card-head"><h3>Subject</h3></div>
             <div class="row wrap" style="margin-bottom:12px">${PERFILES.map((p, i) => `<label class="check"><input type="radio" name="perfil" value="${i}"> ${esc(p.nombre)}</label>`).join('')}</div>
             <div class="form">${CAMPOS.map(([k, l]) => `<label class="field"><span>${l}</span><input data-c="${k}" class="mono"></label>`).join('')}</div>
             <div class="muted small" data-pinfo></div>
+          </div>
+        </div>
+        <div class="grid2" style="margin-top:16px">
+          <div class="card">
+            <div class="card-head"><h3>Longitud de clave RSA</h3></div>
+            <div class="row wrap" style="gap:12px">
+              <label class="check"><input type="radio" name="keybits" value="2048" checked> 2048 bits</label>
+              <label class="check"><input type="radio" name="keybits" value="4096"> 4096 bits</label>
+            </div>
+            <p class="muted small" style="margin-top:8px">Claves más largas son más seguras pero la generación es más lenta.</p>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Duración del certificado</h3></div>
+            <div class="row wrap" style="gap:8px;align-items:center">
+              <input data-years type="number" class="mono" value="10" min="1" max="30" style="width:80px">
+              <span>años</span>
+            </div>
+            <p class="muted small" style="margin-top:8px">Validez desde la fecha actual (1–30 años).</p>
           </div>
         </div>
         <div class="card" style="margin-top:16px">
@@ -164,7 +185,26 @@
       const q = s => $(s, v);
       const logEl = q('[data-log]');
       const log = (m, c) => { const d = document.createElement('div'); if (c) d.className = c; d.textContent = m; logEl.append(d); logEl.scrollTop = 1e9; };
-      const hostsList = () => [...new Set(q('[data-hosts]').value.split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#')))];
+      function parseHosts() {
+        const seen = new Set();
+        const result = [];
+        for (let line of q('[data-hosts]').value.split(/\r?\n/)) {
+          line = line.trim();
+          if (!line || line.startsWith('#')) continue;
+          const m = line.match(/^([^\s(]+)\s*(?:\(([^)]+)\))?\s*$/);
+          if (!m) continue;
+          const cn = m[1];
+          if (seen.has(cn)) continue;
+          seen.add(cn);
+          const sans = [cn];
+          if (m[2]) {
+            const extra = m[2].trim();
+            if (extra && extra !== cn) sans.push(extra);
+          }
+          result.push({ cn, sans });
+        }
+        return result;
+      }
 
       function cargar(i) {
         actual = i;
@@ -183,7 +223,7 @@
       cargar(actual);
 
       q('[data-o="jks"]').onchange = e => q('[data-jksbox]').classList.toggle('hidden', !e.target.checked);
-      q('[data-hosts]').addEventListener('input', () => { const n = hostsList().length; q('[data-count]').textContent = n + ' dominio' + (n === 1 ? '' : 's'); });
+      q('[data-hosts]').addEventListener('input', () => { const n = parseHosts().length; q('[data-count]').textContent = n + ' dominio' + (n === 1 ? '' : 's'); });
 
       function descargar(name, data, type) {
         const blob = data instanceof Blob ? data : new Blob([data], { type: type || 'application/octet-stream' });
@@ -197,7 +237,7 @@
       }
 
       q('[data-go]').onclick = async () => {
-        const hosts = hostsList();
+        const hosts = parseHosts();
         logEl.textContent = '';
         if (!hosts.length) { log('Introduce al menos un dominio.', 'err'); return; }
         const wantP12 = q('[data-o="p12"]').checked, wantJks = q('[data-o="jks"]').checked, wantFiles = q('[data-o="files"]').checked;
@@ -206,12 +246,20 @@
         CAMPOS.forEach(([k]) => { f[k] = q(`[data-c="${k}"]`).value.trim(); });
         if (!f.C || !f.O) { log('Rellena al menos C y O.', 'err'); return; }
         const jksPw = q('[data-jkspw]').value;
+        const bits = +($$('input[name=keybits]', v).find(r => r.checked) || {}).value || 2048;
+        const years = Math.max(1, Math.min(30, parseInt(q('[data-years]').value, 10) || 10));
         const btn = q('[data-go]');
         btn.disabled = true;
         try {
           const entries = [];
-          for (const cn of hosts) { entries.push(await makeCert(cn, f)); log('ok  ' + cn); await wait(0); }
-          const base = safe(hosts[0]) + (hosts.length > 1 ? '_y_' + (hosts.length - 1) + '_mas' : '');
+          log('RSA ' + bits + ' bits · validez ' + years + ' año(s)');
+          for (const h of hosts) {
+            entries.push(await makeCert(h.cn, h.sans, f, bits, years));
+            const sanInfo = h.sans.length > 1 ? '  SAN: ' + h.sans.join(', ') : '';
+            log('ok  ' + h.cn + sanInfo);
+            await wait(0);
+          }
+          const base = safe(hosts[0].cn) + (hosts.length > 1 ? '_y_' + (hosts.length - 1) + '_mas' : '');
           const nOpts = [wantP12, wantJks, wantFiles].filter(Boolean).length;
           if (nOpts === 1 && wantP12) descargar(base + '.p12', toBytes(makeP12(entries, '')), 'application/x-pkcs12');
           else if (nOpts === 1 && wantJks) descargar(base + '.jks', toBytes(makeJks(entries, jksPw)));
@@ -222,7 +270,7 @@
             if (wantJks) dir.file(base + '.jks', toBytes(makeJks(entries, jksPw)));
             if (wantFiles) for (const e of entries) {
               const b = safe(e.cn);
-              const d = hosts.length > 1 ? dir.folder(b) : dir;
+              const d = entries.length > 1 ? dir.folder(b) : dir;
               d.file(b + '.p12', toBytes(makeP12([e], '')));
               if (wantJks) d.file(b + '.jks', toBytes(makeJks([e], jksPw)));
               d.file(b + '.crt', forge.pki.certificateToPem(e.cert));
